@@ -809,6 +809,7 @@ describe('App middleware and listener arguments', () => {
         // biome-ignore lint/suspicious/noExplicitAny: test utility
         const setStatus = (args as any).setStatus as SetStatusFn;
         assert.strictEqual(typeof setStatus, 'function');
+        await setStatus({ session: { status: 'active' } });
         assertionAggregator();
       });
       app.error(fakeErrorHandler);
@@ -828,6 +829,10 @@ describe('App middleware and listener arguments', () => {
 
       assert.strictEqual(assertionAggregator.mock.callCount(), 1);
       assert.strictEqual(fakeErrorHandler.mock.callCount(), 0);
+      assert.strictEqual(fakeSetStatus.mock.callCount(), 1);
+      assert.deepStrictEqual(fakeSetStatus.mock.calls[0].arguments, [
+        { channel_id: dummyChannelId, thread_ts: '1234.5678', status: 'active' },
+      ]);
     });
 
     it('should not be available for events without channel context', async () => {

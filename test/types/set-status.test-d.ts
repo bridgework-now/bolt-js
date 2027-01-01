@@ -1,5 +1,5 @@
-import { expectType } from 'tsd';
-import type { SetStatusFn } from '../../';
+import { expectError, expectType } from 'tsd';
+import type { SetStatusArguments, SetStatusFn } from '../../';
 import App from '../../src/App';
 
 const app = new App({ token: 'TOKEN', signingSecret: 'Signing Secret' });
@@ -18,6 +18,12 @@ app.event('assistant_thread_started', async ({ setStatus }) => {
 
 app.message('*', async ({ setStatus }) => {
   expectType<SetStatusFn>(setStatus);
+  expectType<SetStatusArguments['status']>('Working...' as string);
+  expectType<ReturnType<SetStatusFn>>(setStatus('Working...'));
+  expectType<ReturnType<SetStatusFn>>(setStatus({ status: 'Working...', loading_messages: ['Loading...'] }));
+  expectType<ReturnType<SetStatusFn>>(setStatus({ session: { status: 'processing', token: 'TOKEN' } }));
+  expectType<ReturnType<SetStatusFn>>(setStatus({ session: { status: 'active' } }));
+  expectError(setStatus({ session: { status: 'processing', loading_messages: ['Loading...'] } }));
 });
 
 app.event('reaction_added', async (args) => {

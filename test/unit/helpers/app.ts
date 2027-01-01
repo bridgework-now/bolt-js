@@ -121,6 +121,11 @@ export function withSetStatus(fake: MockFn): Override {
   return {
     '@slack/web-api': {
       WebClient: class {
+        public agents = {
+          sessions: {
+            setStatus: fake,
+          },
+        };
         public assistant = {
           threads: {
             setStatus: fake,

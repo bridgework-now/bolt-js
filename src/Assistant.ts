@@ -59,7 +59,7 @@ interface AssistantPrompt {
   message: string;
 }
 
-type SetTitleFn = (title: string) => Promise<AssistantThreadsSetTitleResponse>;
+type SetTitleFn = (title: string | { session: { title: string } }) => Promise<AssistantThreadsSetTitleResponse>;
 
 /**
  * Middleware
@@ -340,7 +340,9 @@ function createAssistantSayStream(args: AllAssistantMiddlewareArgs): SayStreamFn
 
 /**
  * Creates utility `setStatus()` to set the status and indicate active processing.
- * https://docs.slack.dev/reference/methods/assistant.threads.setStatus
+ * Accepts legacy text or { session: { status: 'processing' } } for agent sessions.
+ * Session callers must set status to 'active' when work finishes, even after posting a reply.
+ * https://docs.slack.dev/reference/methods/agents.sessions.setStatus
  */
 function createAssistantSetStatus(args: AllAssistantMiddlewareArgs): SetStatusFn {
   const { client, payload } = args;
@@ -368,19 +370,32 @@ function createSetSuggestedPrompts(args: AllAssistantMiddlewareArgs): SetSuggest
 }
 
 /**
- * Creates utility `setTitle()` to set the title of the Assistant thread
- * https://docs.slack.dev/reference/methods/assistant.threads.setTitle
+ * Creates utility `setTitle()` to set the title of the Assistant thread.
+ * Strings retain assistant.threads.setTitle, including before a session exists.
+ * Use { session: { title: 'Title' } } to rename an existing agent session.
+ * Session callers must first create the session with setStatus({ session: { status: 'processing' } })
+ * or streaming. Rename requires a bot token with chat:write and a 1-200 character title.
+ * Renaming does not change lifecycle status; callers must finish processing explicitly.
+ * https://docs.slack.dev/reference/methods/agents.sessions.rename
  */
 function createSetTitle(args: AllAssistantMiddlewareArgs): SetTitleFn {
   const { client, payload } = args;
   const { channelId: channel_id, threadTs: thread_ts } = extractThreadInfo(payload);
 
-  return (title: Parameters<SetTitleFn>[0]) =>
-    client.assistant.threads.setTitle({
+  return (title: Parameters<SetTitleFn>[0]) => {
+    if (typeof title === 'string') {
+      return client.assistant.threads.setTitle({
+        channel_id,
+        thread_ts,
+        title,
+      });
+    }
+    return client.agents.sessions.rename({
       channel_id,
       thread_ts,
-      title,
+      title: title.session.title,
     });
+  };
 }
 
 /**
