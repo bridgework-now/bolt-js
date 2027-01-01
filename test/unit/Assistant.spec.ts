@@ -500,28 +500,83 @@ describe('Assistant class', () => {
           ]);
         });
 
-        it('setTitle should call agents.sessions.rename and return its response', async () => {
+        it('setTitle should retain the legacy path before any status or streaming call', async () => {
           const mockThreadStartedArgs = wrapMiddleware(createDummyAssistantThreadStartedEventMiddlewareArgs());
+          const response = { ok: true, warning: 'provider warning' };
+          const fakeClient = { assistant: { threads: { setTitle: mock.fn(async () => response) } } };
+          mockThreadStartedArgs.client = fakeClient as unknown as WebClient;
+          const { enrichAssistantArgs } = importAssistant();
+          const threadStartedArgs = enrichAssistantArgs(createMockThreadContextStore(), mockThreadStartedArgs);
 
+          assert.strictEqual(await threadStartedArgs.setTitle('Title set!'), response);
+          assert.strictEqual(fakeClient.assistant.threads.setTitle.mock.callCount(), 1);
+          assert.deepStrictEqual(fakeClient.assistant.threads.setTitle.mock.calls[0].arguments, [
+            { channel_id: 'C1234', thread_ts: '1234.56', title: 'Title set!' },
+          ]);
+        });
+
+        it('setTitle should rename an explicitly created session and return its response', async () => {
+          const mockThreadStartedArgs = wrapMiddleware(createDummyAssistantThreadStartedEventMiddlewareArgs());
           const response = { ok: true, title: 'Title set!', warning: 'provider warning' };
-          const fakeClient = { agents: { sessions: { rename: mock.fn(async () => response) } } };
+          const requests: string[] = [];
+          const fakeClient = {
+            agents: {
+              sessions: {
+                setStatus: mock.fn(async () => {
+                  requests.push('setStatus');
+                  return { ok: true };
+                }),
+                rename: mock.fn(async () => {
+                  requests.push('rename');
+                  return response;
+                }),
+              },
+            },
+          };
           mockThreadStartedArgs.client = fakeClient as unknown as WebClient;
           const mockThreadContextStore = createMockThreadContextStore();
 
           const { enrichAssistantArgs } = importAssistant();
           const threadStartedArgs = enrichAssistantArgs(mockThreadContextStore, mockThreadStartedArgs);
 
-          assert.strictEqual(await threadStartedArgs.setTitle('Title set!'), response);
+          await threadStartedArgs.setStatus({ session: { status: 'processing' } });
+          assert.strictEqual(await threadStartedArgs.setTitle({ session: { title: 'Title set!' } }), response);
+          await threadStartedArgs.setStatus({ session: { status: 'active' } });
 
+          assert.deepStrictEqual(requests, ['setStatus', 'rename', 'setStatus']);
+          assert.deepStrictEqual(fakeClient.agents.sessions.setStatus.mock.calls.map((call) => call.arguments[0]), [
+            { channel_id: 'C1234', thread_ts: '1234.56', status: 'processing' },
+            { channel_id: 'C1234', thread_ts: '1234.56', status: 'active' },
+          ]);
           assert.strictEqual(fakeClient.agents.sessions.rename.mock.callCount(), 1);
           assert.deepStrictEqual(fakeClient.agents.sessions.rename.mock.calls[0].arguments, [
             { channel_id: 'C1234', thread_ts: '1234.56', title: 'Title set!' },
           ]);
         });
 
-        it('setTitle should propagate rename errors without a legacy fallback', async () => {
+        it('setTitle should propagate legacy errors before a session exists', async () => {
           const mockThreadStartedArgs = wrapMiddleware(createDummyAssistantThreadStartedEventMiddlewareArgs());
           const error = new Error('missing_scope');
+          const fakeClient = {
+            assistant: {
+              threads: {
+                setTitle: mock.fn(async () => {
+                  throw error;
+                }),
+              },
+            },
+          };
+          mockThreadStartedArgs.client = fakeClient as unknown as WebClient;
+          const { enrichAssistantArgs } = importAssistant();
+          const threadStartedArgs = enrichAssistantArgs(createMockThreadContextStore(), mockThreadStartedArgs);
+
+          await assert.rejects(threadStartedArgs.setTitle('Title set!'), (actual) => actual === error);
+          assert.strictEqual(fakeClient.assistant.threads.setTitle.mock.callCount(), 1);
+        });
+
+        it('setTitle should propagate session_not_found without creating a session or falling back', async () => {
+          const mockThreadStartedArgs = wrapMiddleware(createDummyAssistantThreadStartedEventMiddlewareArgs());
+          const error = new Error('session_not_found');
           const fakeClient = {
             agents: {
               sessions: {
@@ -535,7 +590,10 @@ describe('Assistant class', () => {
           const { enrichAssistantArgs } = importAssistant();
           const threadStartedArgs = enrichAssistantArgs(createMockThreadContextStore(), mockThreadStartedArgs);
 
-          await assert.rejects(threadStartedArgs.setTitle('Title set!'), (actual) => actual === error);
+          await assert.rejects(
+            threadStartedArgs.setTitle({ session: { title: 'Title set!' } }),
+            (actual) => actual === error,
+          );
           assert.strictEqual(fakeClient.agents.sessions.rename.mock.callCount(), 1);
         });
       });
