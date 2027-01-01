@@ -340,7 +340,9 @@ function createAssistantSayStream(args: AllAssistantMiddlewareArgs): SayStreamFn
 
 /**
  * Creates utility `setStatus()` to set the status and indicate active processing.
- * https://docs.slack.dev/reference/methods/assistant.threads.setStatus
+ * Accepts legacy text or { session: { status: 'processing' } } for agent sessions.
+ * Session callers must set status to 'active' when work finishes, even after posting a reply.
+ * https://docs.slack.dev/reference/methods/agents.sessions.setStatus
  */
 function createAssistantSetStatus(args: AllAssistantMiddlewareArgs): SetStatusFn {
   const { client, payload } = args;
@@ -368,15 +370,16 @@ function createSetSuggestedPrompts(args: AllAssistantMiddlewareArgs): SetSuggest
 }
 
 /**
- * Creates utility `setTitle()` to set the title of the Assistant thread
- * https://docs.slack.dev/reference/methods/assistant.threads.setTitle
+ * Creates utility `setTitle()` to rename the thread's agent session.
+ * Requires a bot token with chat:write; titles must contain 1-200 characters.
+ * https://docs.slack.dev/reference/methods/agents.sessions.rename
  */
 function createSetTitle(args: AllAssistantMiddlewareArgs): SetTitleFn {
   const { client, payload } = args;
   const { channelId: channel_id, threadTs: thread_ts } = extractThreadInfo(payload);
 
   return (title: Parameters<SetTitleFn>[0]) =>
-    client.assistant.threads.setTitle({
+    client.agents.sessions.rename({
       channel_id,
       thread_ts,
       title,

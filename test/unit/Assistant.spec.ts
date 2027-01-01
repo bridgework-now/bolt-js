@@ -485,19 +485,58 @@ describe('Assistant class', () => {
           assert.ok(fakeClient.assistant.threads.setSuggestedPrompts.mock.callCount() > 0);
         });
 
-        it('setTitle should call assistant.threads.setTitle', async () => {
+        it('setStatus should forward explicit session states through the Assistant utility', async () => {
+          const mockThreadStartedArgs = wrapMiddleware(createDummyAssistantThreadStartedEventMiddlewareArgs());
+          const response = { ok: true, status: 'active', agent_status: 'active' };
+          const fakeClient = { agents: { sessions: { setStatus: mock.fn(async () => response) } } };
+          mockThreadStartedArgs.client = fakeClient as unknown as WebClient;
+          const { enrichAssistantArgs } = importAssistant();
+          const threadStartedArgs = enrichAssistantArgs(createMockThreadContextStore(), mockThreadStartedArgs);
+
+          assert.strictEqual(await threadStartedArgs.setStatus({ session: { status: 'active' } }), response);
+          assert.strictEqual(fakeClient.agents.sessions.setStatus.mock.callCount(), 1);
+          assert.deepStrictEqual(fakeClient.agents.sessions.setStatus.mock.calls[0].arguments, [
+            { channel_id: 'C1234', thread_ts: '1234.56', status: 'active' },
+          ]);
+        });
+
+        it('setTitle should call agents.sessions.rename and return its response', async () => {
           const mockThreadStartedArgs = wrapMiddleware(createDummyAssistantThreadStartedEventMiddlewareArgs());
 
-          const fakeClient = { assistant: { threads: { setTitle: mock.fn() } } };
+          const response = { ok: true, title: 'Title set!', warning: 'provider warning' };
+          const fakeClient = { agents: { sessions: { rename: mock.fn(async () => response) } } };
           mockThreadStartedArgs.client = fakeClient as unknown as WebClient;
           const mockThreadContextStore = createMockThreadContextStore();
 
           const { enrichAssistantArgs } = importAssistant();
           const threadStartedArgs = enrichAssistantArgs(mockThreadContextStore, mockThreadStartedArgs);
 
-          await threadStartedArgs.setTitle('Title set!');
+          assert.strictEqual(await threadStartedArgs.setTitle('Title set!'), response);
 
-          assert.ok(fakeClient.assistant.threads.setTitle.mock.callCount() > 0);
+          assert.strictEqual(fakeClient.agents.sessions.rename.mock.callCount(), 1);
+          assert.deepStrictEqual(fakeClient.agents.sessions.rename.mock.calls[0].arguments, [
+            { channel_id: 'C1234', thread_ts: '1234.56', title: 'Title set!' },
+          ]);
+        });
+
+        it('setTitle should propagate rename errors without a legacy fallback', async () => {
+          const mockThreadStartedArgs = wrapMiddleware(createDummyAssistantThreadStartedEventMiddlewareArgs());
+          const error = new Error('missing_scope');
+          const fakeClient = {
+            agents: {
+              sessions: {
+                rename: mock.fn(async () => {
+                  throw error;
+                }),
+              },
+            },
+          };
+          mockThreadStartedArgs.client = fakeClient as unknown as WebClient;
+          const { enrichAssistantArgs } = importAssistant();
+          const threadStartedArgs = enrichAssistantArgs(createMockThreadContextStore(), mockThreadStartedArgs);
+
+          await assert.rejects(threadStartedArgs.setTitle('Title set!'), (actual) => actual === error);
+          assert.strictEqual(fakeClient.agents.sessions.rename.mock.callCount(), 1);
         });
       });
     });
